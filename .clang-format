@@ -1,0 +1,5 @@
+# .clang-format
+BasedOnStyle: Google     # 80 columns, 2-space indent
+# IndentWidth: 4         # optional overrides on top of the base style
+# ColumnLimit: 100
+

@@ -1,16 +1,26 @@
 cmake_minimum_required(VERSION 3.20)
-project(inf VERSION 1.0 
+project(inf VERSION 1.0
             LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # helps VS Code IntelliSense
 
-# --- Your program ---
-add_executable(inf src/main.cpp)
+set(INFSIM_WARNINGS -Wall -Wextra -Wpedantic)
 
-# --- Library --- 
-add_library(sim request.cpp)
+# --- Library ---
+add_library(infsim STATIC
+  src/scheduler.cpp
+  src/workload.cpp
+)
+target_include_directories(infsim PUBLIC include)
+target_compile_options(infsim PRIVATE ${INFSIM_WARNINGS})
+target_compile_features(infsim PUBLIC cxx_std_20)
+
+# --- Executable ---
+add_executable(inf src/main.cpp)
+target_link_libraries(inf PRIVATE infsim)
+target_compile_options(inf PRIVATE ${INFSIM_WARNINGS})
 
 # --- GoogleTest ---
 include(FetchContent)
@@ -22,9 +32,14 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
-
-add_executable(hello_test tests/hello_test.cc)
-target_link_libraries(hello_test GTest::gtest_main)
-
 include(GoogleTest)
-gtest_discover_tests(hello_test)
+
+add_executable(scheduler_test tests/scheduler_test.cc)
+target_link_libraries(scheduler_test PRIVATE infsim GTest::gtest_main)
+target_compile_options(scheduler_test PRIVATE ${INFSIM_WARNINGS})
+gtest_discover_tests(scheduler_test)
+
+add_executable(workload_test tests/workload_test.cc)
+target_link_libraries(workload_test PRIVATE infsim GTest::gtest_main)
+target_compile_options(workload_test PRIVATE ${INFSIM_WARNINGS})
+gtest_discover_tests(workload_test)

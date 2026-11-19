@@ -1,5 +1,8 @@
 #include <iostream>
 
+#include "infsim/scheduler.h"
+
 int main() {
-    std::cout << "Hello from CMake!\n";
+  Scheduler s;
+  s.print();
 }
