@@ -44,12 +44,21 @@ struct WorkloadConfig {
 };
 
 /// @brief Generates a reproducible synthetic workload.
-/// @param cfg Workload parameters; the same cfg (including seed) always yields
-///            the same workload.
+/// @param cfg Workload parameters. The same cfg (including seed) yields the
+///            same workload on a given standard library. Results may differ
+///            across standard libraries (libstdc++, libc++, MSVC), because
+///            std::gamma_distribution etc. are implementation-defined.
 /// @return Requests sorted by arrival time, with ids 0..num_requests-1.
-///         Arrival times are the running sum of the sampled gaps, so the
-///         first request arrives after one gap, not at time 0.
-/// @throws std::invalid_argument if cfg is invalid (see validate_config).
+///         Arrival times are the running sum of the sampled gaps (each
+///         rounded to the nearest SimDuration tick), so the first request
+///         arrives after one gap, not at time 0.
+///         Sampled lengths, including Constant ones, are rounded to the
+///         nearest integer and clamped to [prompt_min, prompt_max] or
+///         [min_tokens, max_tokens].
+/// @throws std::invalid_argument if cfg is invalid (see validate_config), or
+///         if an arrival time does not fit in SimDuration (e.g. a huge
+///         Constant gap or a tiny Exponential rate); that message starts with
+///         "arrival_gap:".
 std::vector<RequestSpec> generate_workload(const WorkloadConfig& cfg);
 
 /// @brief Checks that a workload configuration is valid.

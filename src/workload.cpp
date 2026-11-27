@@ -1,10 +1,11 @@
 #include "infsim/workload.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <concepts>
 #include <cstdint>
-#include <numeric>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -68,34 +69,75 @@ std::vector<std::int32_t> generate_lengths(const LengthDist& d, std::int32_t n,
       d);
 }
 
+/// @brief Converts a gap in seconds to SimDuration, rounding to the nearest
+///        tick.
+/// @throws std::invalid_argument if the gap does not fit in SimDuration.
+SimDuration to_sim_duration(double seconds) {
+  using Seconds = std::chrono::duration<double>;
+  // Compare in double: SimDuration::max() as a double rounds up to 2^63, so
+  // anything strictly below it is safe to convert.
+  constexpr double kMaxTicks =
+      static_cast<double>(std::numeric_limits<SimDuration::rep>::max());
+  const double ticks =
+      std::chrono::duration_cast<
+          std::chrono::duration<double, SimDuration::period>>(Seconds(seconds))
+          .count();
+  if (!(ticks < kMaxTicks)) {
+    throw std::invalid_argument(
+        "arrival_gap: sampled gap is too large to represent in SimDuration");
+  }
+  return std::chrono::round<SimDuration>(Seconds(seconds));
+}
+
 /// @brief Draws n arrival times: the running sum of n inter-arrival gaps
 ///        drawn from d. The first request arrives after the first gap.
+/// @throws std::invalid_argument if an arrival time would overflow
+///         SimDuration.
 std::vector<SimDuration> generate_arrival_times(const GapDist& d,
                                                 std::int32_t n,
                                                 std::mt19937_64& gen) {
   // Gaps are sampled in seconds (double) and stored in SimDuration units.
-  auto convert = [](double seconds) {
-    return std::chrono::duration_cast<SimDuration>(
-        std::chrono::duration<double>(seconds));
-  };
-
-  std::vector<SimDuration> times =
-      std::visit(overloaded{
-                     [n, &gen, convert](const Exponential& e) {
-                       return sample_n(std::exponential_distribution<>(e.rate),
-                                       n, gen, convert);
-                     },
-                     [n, convert](const Constant& c) {
-                       return std::vector<SimDuration>(
-                           static_cast<std::size_t>(n), convert(c.value));
-                     },
-                 },
-                 d);
+  std::vector<SimDuration> times = std::visit(
+      overloaded{
+          [n, &gen](const Exponential& e) {
+            return sample_n(std::exponential_distribution<>(e.rate), n, gen,
+                            to_sim_duration);
+          },
+          [n](const Constant& c) {
+            return std::vector<SimDuration>(static_cast<std::size_t>(n),
+                                            to_sim_duration(c.value));
+          },
+      },
+      d);
 
   // Turn gaps into arrival times, in place: times[i] = gap[0] + ... + gap[i].
-  std::partial_sum(times.begin(), times.end(), times.begin());
+  // Gaps are >= 0, so only the upper bound can be exceeded.
+  SimDuration total{0};
+  for (auto& t : times) {
+    if (t > SimDuration::max() - total) {
+      throw std::invalid_argument(
+          "arrival_gap: arrival times overflow SimDuration");
+    }
+    total += t;
+    t = total;
+  }
   return times;
 }
+
+/// @brief Builds the engine for one random stream of a workload.
+///
+/// Each stream is seeded from (seed, stream) through std::seed_seq, so streams
+/// of the same workload are independent, and streams of different seeds do
+/// not overlap (seed s, stream 1 is unrelated to seed s+1, stream 0).
+/// std::seed_seq's algorithm is fully specified by the standard, so this is
+/// portable across standard libraries.
+std::mt19937_64 make_engine(std::uint64_t seed, std::uint32_t stream) {
+  std::seed_seq seq{static_cast<std::uint32_t>(seed),
+                    static_cast<std::uint32_t>(seed >> 32), stream};
+  return std::mt19937_64(seq);
+}
+
+enum Stream : std::uint32_t { kPromptStream, kOutputStream, kGapStream };
 
 /// Throws std::invalid_argument("<field>: <message>") if `ok` is false.
 void require(bool ok, std::string_view field, std::string_view message) {
@@ -172,9 +214,9 @@ std::vector<RequestSpec> generate_workload(const WorkloadConfig& cfg) {
   // One engine per random stream: changing one distribution (e.g. the prompt
   // lengths) must not shift the random numbers seen by the other streams, so
   // that experiments change exactly one variable at a time.
-  std::mt19937_64 gen_prompt(cfg.seed);
-  std::mt19937_64 gen_output(cfg.seed + 1);
-  std::mt19937_64 gen_gap(cfg.seed + 2);
+  std::mt19937_64 gen_prompt = make_engine(cfg.seed, kPromptStream);
+  std::mt19937_64 gen_output = make_engine(cfg.seed, kOutputStream);
+  std::mt19937_64 gen_gap = make_engine(cfg.seed, kGapStream);
 
   std::vector<std::int32_t> prompt_lengths =
       generate_lengths(cfg.prompt_length, cfg.num_requests, gen_prompt,
