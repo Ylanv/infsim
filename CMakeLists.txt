@@ -6,12 +6,17 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # helps VS Code IntelliSense
 
-set(INFSIM_WARNINGS -Wall -Wextra -Wpedantic)
+if(MSVC)
+  set(INFSIM_WARNINGS /W4 /permissive-)
+else()
+  set(INFSIM_WARNINGS -Wall -Wextra -Wpedantic)
+endif()
 
 # --- Library ---
 add_library(infsim STATIC
   src/scheduler.cpp
   src/workload.cpp
+  src/block_manager.cpp
 )
 target_include_directories(infsim PUBLIC include)
 target_compile_options(infsim PRIVATE ${INFSIM_WARNINGS})
@@ -29,6 +34,8 @@ FetchContent_Declare(
   URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
+# On MSVC, link GoogleTest against the same (DLL) C runtime as our targets.
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
@@ -43,3 +50,8 @@ add_executable(workload_test tests/workload_test.cc)
 target_link_libraries(workload_test PRIVATE infsim GTest::gtest_main)
 target_compile_options(workload_test PRIVATE ${INFSIM_WARNINGS})
 gtest_discover_tests(workload_test)
+
+add_executable(block_manager_test tests/block_manager_test.cc)
+target_link_libraries(block_manager_test PRIVATE infsim GTest::gmock GTest::gtest_main)
+target_compile_options(block_manager_test PRIVATE ${INFSIM_WARNINGS})
+gtest_discover_tests(block_manager_test)
