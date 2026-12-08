@@ -1,0 +1,211 @@
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --accent: #257de0;
+  --accent-soft: #cce3fd;
+  --series-1: #257de0; /* fcfs */
+  --series-2: #f47230; /* skip-ahead */
+  --note-bg: #fff6e0;
+  --note-border: #f2a600;
+  --code-bg: #f0f0f0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --accent: #338ced;
+    --accent-soft: #0e3d7e;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --note-bg: #2a2210;
+    --note-border: #d28e05;
+    --code-bg: #262626;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+a { color: var(--accent); }
+code {
+  font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--code-bg);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+pre {
+  background: var(--code-bg);
+  padding: 12px 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: 14px;
+}
+pre code { background: none; padding: 0; }
+
+/* Header */
+header.site {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+header.site .inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+header.site .brand {
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+  margin-right: auto;
+}
+header.site nav a {
+  color: var(--ink-2);
+  text-decoration: none;
+  margin-left: 20px;
+}
+header.site nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+header.site nav a:hover { color: var(--ink); }
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
+.hero { padding: 32px 0 8px; }
+.hero h1 { font-size: 2.2rem; line-height: 1.2; margin: 0 0 12px; }
+.hero p.lead { font-size: 1.15rem; color: var(--ink-2); max-width: 46em; margin: 0; }
+.hero .links { margin-top: 20px; display: flex; gap: 12px; flex-wrap: wrap; }
+.button {
+  display: inline-block;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 600;
+}
+.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+section { margin-top: 48px; }
+h2 { font-size: 1.5rem; margin: 0 0 8px; }
+h3 { font-size: 1.1rem; margin: 24px 0 6px; }
+p, li { max-width: 46em; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+  margin: 16px 0;
+}
+.card h3 { margin-top: 0; }
+.figure svg { display: block; width: 100%; height: auto; }
+.caption { color: var(--ink-2); font-size: 0.9rem; margin-top: 8px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+.grid-2 .card, .grid-3 .card { margin: 0; }
+
+.note {
+  background: var(--note-bg);
+  border-left: 4px solid var(--note-border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 16px 0;
+}
+.note strong { display: block; margin-bottom: 2px; }
+
+/* Stat tiles */
+.stat .label { color: var(--ink-2); font-size: 0.9rem; }
+.stat .value { font-size: 2rem; font-weight: 700; line-height: 1.2; margin: 4px 0; }
+.stat .sub { color: var(--ink-2); font-size: 0.85rem; }
+
+/* Tables */
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child, th.l, td.l { text-align: left; }
+th { color: var(--ink-2); font-weight: 600; }
+td { font-variant-numeric: tabular-nums; }
+.table-wrap { overflow-x: auto; }
+
+/* SVG diagram tokens */
+.d-box { fill: var(--surface); stroke: var(--axis); stroke-width: 1.5; }
+.d-box-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+.d-text { fill: var(--ink); font: 600 14px system-ui, sans-serif; }
+.d-sub { fill: var(--ink-2); font: 12px system-ui, sans-serif; }
+.d-line { stroke: var(--ink-2); stroke-width: 1.5; fill: none; }
+.d-arrow { fill: var(--ink-2); }
+
+/* Charts */
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .gridline { stroke: var(--grid); stroke-width: 1; }
+.chart .baseline { stroke: var(--axis); stroke-width: 1; }
+.chart .tick { fill: var(--ink-2); font: 12px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.chart .axis-title { fill: var(--ink-2); font: 12px system-ui, sans-serif; }
+.chart .series-label { fill: var(--ink); font: 600 12px system-ui, sans-serif; }
+.chart .crosshair { stroke: var(--axis); stroke-width: 1; }
+.chart .region { fill: var(--ink-2); opacity: 0.07; }
+.chart .region-label { fill: var(--ink-2); font: 12px system-ui, sans-serif; }
+.legend { display: flex; gap: 16px; font-size: 0.85rem; color: var(--ink-2); margin-bottom: 6px; flex-wrap: wrap; }
+.legend .key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
+.tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.08s;
+}
+.tooltip .head { color: var(--ink-2); margin-bottom: 4px; }
+.tooltip .row { display: flex; align-items: center; gap: 8px; }
+.tooltip .row strong { font-variant-numeric: tabular-nums; }
+.tooltip .row span.name { color: var(--ink-2); }
+.tooltip .key { display: inline-block; width: 12px; height: 2px; border-radius: 1px; }
+
+details.table-view { margin-top: 12px; }
+details.table-view summary { cursor: pointer; color: var(--ink-2); font-size: 0.9rem; }
+
+footer.site {
+  border-top: 1px solid var(--border);
+  color: var(--ink-2);
+  font-size: 0.85rem;
+}
+footer.site .inner { max-width: 960px; margin: 0 auto; padding: 20px; }

@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infsim: experiments</title>
+<meta name="description" content="Preliminary infsim experiments: FCFS vs skip-ahead admission under load and under KV-cache memory pressure.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+  <div class="inner">
+    <a class="brand" href="index.html">infsim</a>
+    <nav>
+      <a href="index.html">Project</a>
+      <a href="experiments.html" aria-current="page">Experiments</a>
+      <a href="https://github.com/Ylanv/infsim">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <h1>Experiments</h1>
+    <p class="lead">Two admission policies, FCFS and skip-ahead, compared
+      first as the load grows and then as the KV cache shrinks.</p>
+  </div>
+
+  <div class="note">
+    <strong>Preliminary results</strong>
+    Every number here comes from one cost model (<code>gtx1660_1b</code>)
+    derived from spec sheets and not yet calibrated against a real GPU. Step
+    times are lower bounds. Read the shapes and the comparison between
+    policies, not the absolute values.
+  </div>
+
+  <section>
+    <h2>Setup</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Workload</h3>
+        <ul>
+          <li>1,000 requests per run, Poisson arrivals at the given rate.</li>
+          <li>Prompt length ~ Gamma(2, 150), mean 300 tokens.</li>
+          <li>Output length ~ Gamma(1.5, 100), mean 150 tokens, capped at 512.</li>
+          <li>10 seeds per point. Lines show the <strong>median</strong> over
+            seeds; shaded bands show the <strong>min to max</strong>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Engine</h3>
+        <ul>
+          <li>Llama-3.2-1B on a GTX 1660 (roofline constants from specs).</li>
+          <li>At most 256 running requests and 4,096 tokens per step.</li>
+          <li>KV blocks of 16 tokens; 5,304 blocks fit by default.</li>
+          <li>Recompute preemption of the newest request.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="grid-3" id="tiles"></div>
+  </section>
+
+  <section>
+    <h2>1. Growing the load</h2>
+    <p>The offered rate goes from 1 to 14 requests per second with the full
+      KV cache (5,304 blocks). The engine saturates at about 8.3 requests per
+      second; past that point (shaded) the queue grows for the whole run and
+      latencies measure the backlog rather than the engine.</p>
+    <div class="card" id="rate-throughput"></div>
+    <div class="card" id="rate-ttft"></div>
+    <div class="card" id="rate-preempt"></div>
+    <p><strong>What it shows.</strong> Below capacity the two policies give
+      exactly the same results: memory never fills (KV utilization stays
+      under about 20% up to 8 requests per second), so no request is ever refused for lack of blocks and the
+      policies never disagree. Only once the engine is overloaded does memory
+      fill up; skip-ahead then preempts about twice as often as FCFS and loses
+      a few percent of throughput. With this much memory, memory pressure and
+      overload always come together.</p>
+  </section>
+
+  <section>
+    <h2>2. Shrinking the KV cache</h2>
+    <p>To see memory pressure without overload, the rate is fixed at
+      <strong>6 requests per second</strong> (about 70% of capacity) and the
+      number of KV blocks goes from 5,304 down to 600 (9,600 tokens, about 20
+      average requests).</p>
+    <div class="card" id="blocks-throughput"></div>
+    <div class="card" id="blocks-ttft"></div>
+    <div class="card" id="blocks-preempt"></div>
+    <p><strong>What it shows.</strong> Down to 1,500 blocks nothing changes.
+      Below about 1,000 blocks the policies separate sharply. At 600 blocks
+      FCFS loses 14% of its throughput, skip-ahead 31%. Skip-ahead preempts 4
+      to 5 times more often than FCFS and its p99 TTFT climbs to tens of
+      seconds.</p>
+    <p>A likely explanation (not yet verified): skip-ahead fills every free
+      block with whichever small request fits. Those requests then grow by one
+      token per step, run out of blocks, and get preempted, and each preemption
+      throws away work that must be recomputed. The wasted compute pushes the
+      engine into overload. FCFS stops at the first request that does not fit,
+      which leaves some headroom for running requests to grow. At 1,000 blocks
+      the outcome depends strongly on the seed (see the wide bands): some
+      workloads tip skip-ahead into this spiral and others do not.</p>
+  </section>
+
+  <section>
+    <h2>3. One run over time</h2>
+    <p>Same workload (seed 1, 6 requests per second, 800 blocks), both
+      policies. The curve counts requests that have arrived but not finished.</p>
+    <div class="card" id="timeline"></div>
+    <p>FCFS stays bounded. Under skip-ahead the backlog keeps growing until
+      arrivals stop, and its last request finishes about 27 seconds after
+      FCFS's last one.</p>
+  </section>
+
+  <section>
+    <h2>Caveats and next steps</h2>
+    <ul>
+      <li><strong>Uncalibrated timing.</strong> The cost model uses peak
+        bandwidth and FLOP/s with no per-step overhead. Calibrating it on a
+        real GPU is the next big step.</li>
+      <li><strong>One hardware preset, one workload shape.</strong> The A100
+        preset and other length distributions are not explored here.</li>
+      <li><strong>Finite runs.</strong> Each run has 1,000 requests and
+        includes the warm-up and the drain; overloaded runs never reach a
+        steady state.</li>
+      <li><strong>Next policy.</strong> A memory-aware FCFS that keeps a
+        reserve of free blocks for running requests, which the explanation
+        above predicts should help most at 800–1,000 blocks.</li>
+    </ul>
+    <h3>Reproduce</h3>
+<pre><code>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release &amp;&amp; cmake --build build -j
+python3 scripts/sweep.py      # writes docs/data/experiments.json (~40 s)</code></pre>
+  </section>
+</main>
+
+<footer class="site"><div class="inner">infsim · <a href="https://github.com/Ylanv/infsim">github.com/Ylanv/infsim</a> · results generated by <code>scripts/sweep.py</code></div></footer>
+
+<script type="module">
+import { lineChart, tableView, fmt, fmtShort } from "./charts.js";
+
+const POLICIES = [
+  { key: "fcfs", name: "FCFS", color: "var(--series-1)" },
+  { key: "skip-ahead", name: "Skip-ahead", color: "var(--series-2)" },
+];
+const CAPACITY = 8.3;
+
+const data = await (await fetch("data/experiments.json")).json();
+
+function seriesOf(rows, xKey, metric, scale = 1) {
+  return POLICIES.map((p) => ({
+    name: p.name, color: p.color,
+    points: rows.filter((r) => r.policy === p.key).map((r) => ({
+      x: r[xKey],
+      y: r[metric].median * scale,
+      lo: r[metric].min * scale,
+      hi: r[metric].max * scale,
+    })),
+  }));
+}
+
+function chart(id, title, opts) {
+  const root = document.getElementById(id);
+  const h = document.createElement("h3");
+  h.textContent = title;
+  root.appendChild(h);
+  lineChart(root, { height: 280, ...opts });
+  return root;
+}
+
+function find(rows, policy, pred) {
+  return rows.find((r) => r.policy === policy && pred(r));
+}
+
+// Stat tiles.
+(function tiles() {
+  const peak = Math.max(...data.rate_sweep.filter((r) => r.policy === "fcfs")
+    .map((r) => r.tokens_per_s.median));
+  const f = find(data.blocks_sweep, "fcfs", (r) => r.num_blocks === 800);
+  const s = find(data.blocks_sweep, "skip-ahead", (r) => r.num_blocks === 800);
+  const tiles = [
+    { label: "Engine capacity", value: `${fmt(peak)} tok/s`,
+      sub: "about 8.3 requests/s, both policies" },
+    { label: "Preemptions at 800 blocks", value: `${fmt(f.preemptions.median)} vs ${fmt(s.preemptions.median)}`,
+      sub: "FCFS vs skip-ahead, 6 req/s, median of 10 seeds" },
+    { label: "p99 TTFT at 800 blocks", value: `${fmt(f.ttft_p99_ms.median / 1000, 1)} s vs ${fmt(s.ttft_p99_ms.median / 1000, 1)} s`,
+      sub: "FCFS vs skip-ahead" },
+  ];
+  const root = document.getElementById("tiles");
+  for (const t of tiles) {
+    const card = document.createElement("div");
+    card.className = "card stat";
+    for (const [cls, text] of [["label", t.label], ["value", t.value], ["sub", t.sub]]) {
+      const d = document.createElement("div");
+      d.className = cls;
+      d.textContent = text;
+      card.appendChild(d);
+    }
+    root.appendChild(card);
+  }
+})();
+
+// 1. Rate sweep.
+const rate = data.rate_sweep;
+const overloaded = [{ x0: CAPACITY, x1: 14, label: "overloaded" }];
+const rateCommon = {
+  xLabel: "offered load (requests/s)", regions: overloaded, xNice: false, xMin: 0,
+  xTicks: [0, 2, 4, 6, 8, 10, 12, 14], tipX: (v) => `${v} requests/s offered`,
+};
+chart("rate-throughput", "Throughput", {
+  ...rateCommon, series: seriesOf(rate, "rate", "tokens_per_s"),
+  yLabel: "output tokens/s", tipY: (v) => fmt(v) + " tok/s",
+});
+chart("rate-ttft", "p99 time to first token", {
+  ...rateCommon, series: seriesOf(rate, "rate", "ttft_p99_ms", 1 / 1000),
+  yLabel: "p99 TTFT (s)", yLog: true, yFormat: fmtShort, tipY: (v) => fmt(v, 2) + " s",
+});
+const rp = chart("rate-preempt", "Preemptions per run", {
+  ...rateCommon, series: seriesOf(rate, "rate", "preemptions"),
+  yLabel: "preemptions", tipY: (v) => fmt(v),
+});
+tableView(rp, "Show the load sweep as a table (medians over 10 seeds)", [
+  { label: "rate (req/s)", value: (r) => r.rate },
+  { label: "policy", value: (r) => r.policy, left: true },
+  { label: "tokens/s", value: (r) => fmt(r.tokens_per_s.median) },
+  { label: "requests/s", value: (r) => fmt(r.requests_per_s.median, 2) },
+  { label: "preemptions", value: (r) => fmt(r.preemptions.median) },
+  { label: "KV util %", value: (r) => fmt(r.kv_utilization.median, 1) },
+  { label: "p50 TTFT ms", value: (r) => fmt(r.ttft_p50_ms.median) },
+  { label: "p99 TTFT ms", value: (r) => fmt(r.ttft_p99_ms.median) },
+  { label: "p50 TPOT ms", value: (r) => fmt(r.tpot_p50_ms.median, 1) },
+], rate);
+
+// 2. Blocks sweep.
+const blocks = data.blocks_sweep;
+const blockTicks = [600, 800, 1000, 1500, 2000, 3000, 5304];
+const blocksCommon = {
+  xLabel: "KV blocks (16 tokens each, log scale)", xLog: true, xTicks: blockTicks,
+  xFormat: (v) => fmt(v), tipX: (v) => `${fmt(v)} blocks (${fmt(v * 16)} tokens)`,
+};
+chart("blocks-throughput", "Throughput at 6 requests/s", {
+  ...blocksCommon, series: seriesOf(blocks, "num_blocks", "tokens_per_s"),
+  yLabel: "output tokens/s", tipY: (v) => fmt(v) + " tok/s",
+});
+chart("blocks-ttft", "p99 time to first token at 6 requests/s", {
+  ...blocksCommon, series: seriesOf(blocks, "num_blocks", "ttft_p99_ms", 1 / 1000),
+  yLabel: "p99 TTFT (s)", yLog: true, tipY: (v) => fmt(v, 2) + " s",
+});
+const bp = chart("blocks-preempt", "Preemptions per run at 6 requests/s", {
+  ...blocksCommon, series: seriesOf(blocks, "num_blocks", "preemptions"),
+  yLabel: "preemptions", tipY: (v) => fmt(v),
+});
+tableView(bp, "Show the memory sweep as a table (medians over 10 seeds)", [
+  { label: "KV blocks", value: (r) => fmt(r.num_blocks) },
+  { label: "policy", value: (r) => r.policy, left: true },
+  { label: "tokens/s", value: (r) => fmt(r.tokens_per_s.median) },
+  { label: "requests/s", value: (r) => fmt(r.requests_per_s.median, 2) },
+  { label: "preemptions", value: (r) => fmt(r.preemptions.median) },
+  { label: "KV util %", value: (r) => fmt(r.kv_utilization.median, 1) },
+  { label: "p50 TTFT ms", value: (r) => fmt(r.ttft_p50_ms.median) },
+  { label: "p99 TTFT ms", value: (r) => fmt(r.ttft_p99_ms.median) },
+  { label: "p50 TPOT ms", value: (r) => fmt(r.tpot_p50_ms.median, 1) },
+], blocks);
+
+// 3. Timeline.
+const tl = data.timeline;
+chart("timeline", `Requests in the system (seed ${tl.seed}, ${tl.rate} req/s, ${fmt(tl.num_blocks)} blocks)`, {
+  series: POLICIES.map((p) => ({
+    name: p.name, color: p.color,
+    points: tl[p.key].map((q) => ({ x: q.t_s, y: q.in_system })),
+  })),
+  xLabel: "simulated time (s)", yLabel: "arrived, not finished", xMin: 0, directLabels: false,
+  tipX: (v) => `t = ${fmt(v, 1)} s`, tipY: (v) => fmt(v) + " requests",
+});
+</script>
+</body>
+</html>

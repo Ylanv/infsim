@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infsim: an LLM serving simulator</title>
+<meta name="description" content="A discrete-event simulator of a vLLM-style LLM serving engine: continuous batching, paged KV cache, preemption and a roofline cost model.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+  <div class="inner">
+    <a class="brand" href="index.html">infsim</a>
+    <nav>
+      <a href="index.html" aria-current="page">Project</a>
+      <a href="experiments.html">Experiments</a>
+      <a href="https://github.com/Ylanv/infsim">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <h1>A simulator for LLM serving schedulers</h1>
+    <p class="lead">infsim is a C++20 discrete-event simulator of a vLLM-style
+      inference server. It models how a scheduler batches requests on one GPU,
+      how the paged KV cache fills up, and what happens when memory runs out, so
+      scheduling policies can be compared in seconds without a GPU.</p>
+    <div class="links">
+      <a class="button primary" href="experiments.html">See the experiments</a>
+      <a class="button" href="https://github.com/Ylanv/infsim">Source on GitHub</a>
+    </div>
+  </div>
+
+  <section>
+    <h2>The problem</h2>
+    <p>An LLM server receives a stream of requests. Each has a prompt and
+      generates its answer one token at a time. The GPU is fastest when it
+      processes many requests together, but every running request keeps a
+      <em>KV cache</em> in GPU memory that grows with each token. The scheduler
+      decides, at every step, which requests run, which wait, and which are
+      evicted when memory is full. These decisions set the latency users see and
+      the throughput the server reaches.</p>
+    <p>Testing a policy on real hardware is slow and noisy. A simulator replays
+      the same workload under different policies, deterministically, and records
+      every step.</p>
+  </section>
+
+  <section>
+    <h2>How it is built</h2>
+    <div class="card figure">
+      <svg viewBox="0 0 900 300" role="img" aria-label="Architecture: the workload generator feeds the simulator loop, which drives the scheduler; the scheduler uses the admission and preemption policies and the block manager; the cost model times each step; the metrics module writes CSV files.">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" class="d-arrow"/>
+          </marker>
+        </defs>
+        <!-- workload -->
+        <rect class="d-box" x="10" y="110" width="150" height="70" rx="10"/>
+        <text class="d-text" x="85" y="140" text-anchor="middle">Workload</text>
+        <text class="d-sub" x="85" y="160" text-anchor="middle">Poisson arrivals,</text>
+        <text class="d-sub" x="85" y="174" text-anchor="middle">Gamma lengths</text>
+        <!-- simulator -->
+        <rect class="d-box-accent" x="220" y="100" width="170" height="90" rx="10"/>
+        <text class="d-text" x="305" y="132" text-anchor="middle">Simulator loop</text>
+        <text class="d-sub" x="305" y="152" text-anchor="middle">owns the clock and</text>
+        <text class="d-sub" x="305" y="166" text-anchor="middle">the hidden output lengths</text>
+        <!-- scheduler -->
+        <rect class="d-box" x="460" y="20" width="220" height="150" rx="10"/>
+        <text class="d-text" x="570" y="46" text-anchor="middle">Scheduler</text>
+        <rect class="d-box" x="476" y="62" width="188" height="40" rx="8"/>
+        <text class="d-sub" x="570" y="87" text-anchor="middle">Admission policy (FCFS, skip-ahead)</text>
+        <rect class="d-box" x="476" y="114" width="188" height="40" rx="8"/>
+        <text class="d-sub" x="570" y="139" text-anchor="middle">Preemption policy (newest)</text>
+        <!-- block manager -->
+        <rect class="d-box" x="740" y="55" width="150" height="80" rx="10"/>
+        <text class="d-text" x="815" y="88" text-anchor="middle">Block manager</text>
+        <text class="d-sub" x="815" y="108" text-anchor="middle">paged KV cache</text>
+        <!-- cost model -->
+        <rect class="d-box" x="460" y="210" width="220" height="70" rx="10"/>
+        <text class="d-text" x="570" y="240" text-anchor="middle">Cost model</text>
+        <text class="d-sub" x="570" y="260" text-anchor="middle">roofline step time</text>
+        <!-- metrics -->
+        <rect class="d-box" x="220" y="225" width="170" height="60" rx="10"/>
+        <text class="d-text" x="305" y="252" text-anchor="middle">Metrics</text>
+        <text class="d-sub" x="305" y="270" text-anchor="middle">TTFT, TPOT, CSV files</text>
+        <!-- arrows -->
+        <line class="d-line" x1="160" y1="145" x2="218" y2="145" marker-end="url(#arrow)"/>
+        <path class="d-line" d="M390,125 L458,95" marker-end="url(#arrow)"/>
+        <text class="d-sub" x="398" y="98">step(now)</text>
+        <line class="d-line" x1="680" y1="95" x2="738" y2="95" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+        <path class="d-line" d="M390,175 L458,235" marker-end="url(#arrow)"/>
+        <text class="d-sub" x="404" y="222">step plan</text>
+        <line class="d-line" x1="305" y1="190" x2="305" y2="223" marker-end="url(#arrow)"/>
+      </svg>
+      <p class="caption">The simulator owns time. The scheduler only sees what a
+        real server would know about a request: its arrival, prompt length and
+        <code>max_tokens</code>. The true output length stays hidden in the
+        simulator, which answers "is this the end-of-sequence token?" after each
+        decode.</p>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>Policy proposes, mechanism enforces</h3>
+        <p>Admission and preemption are pluggable classes. A policy only picks a
+          request; the scheduler checks the seat, the token budget and the free
+          blocks, and rejects an impossible choice.</p>
+      </div>
+      <div class="card">
+        <h3>Deterministic</h3>
+        <p>A seed fixes the workload. Two runs with the same flags write
+          byte-identical CSV files, so a change in the results is always a
+          change in the code or the configuration.</p>
+      </div>
+      <div class="card">
+        <h3>Tested</h3>
+        <p>147 GoogleTest cases cover the block manager, scheduler, cost model,
+          simulator and metrics, including hand-computed step times and
+          preemption corner cases.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>One scheduler step</h2>
+    <p>The engine runs in steps. In each step every running request produces
+      one token, and new requests can join the batch. This is <em>continuous
+      batching</em>: the batch changes at every step instead of waiting for the
+      slowest request to finish.</p>
+    <div class="card figure">
+      <svg viewBox="0 0 900 170" role="img" aria-label="Step loop: decode running requests, preempting the newest if a block is missing; admit waiting requests while the policy finds one that fits; remove finished requests; the cost model gives the step time and the clock advances.">
+        <defs>
+          <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" class="d-arrow"/>
+          </marker>
+        </defs>
+        <rect class="d-box-accent" x="10" y="20" width="190" height="100" rx="10"/>
+        <text class="d-text" x="24" y="46">1. Decode</text>
+        <text class="d-sub" x="24" y="68">each running request needs</text>
+        <text class="d-sub" x="24" y="84">room for one more token;</text>
+        <text class="d-sub" x="24" y="100">if no block is free, preempt</text>
+        <rect class="d-box-accent" x="235" y="20" width="190" height="100" rx="10"/>
+        <text class="d-text" x="249" y="46">2. Admit</text>
+        <text class="d-sub" x="249" y="68">ask the policy for the next</text>
+        <text class="d-sub" x="249" y="84">waiting request; prefill it</text>
+        <text class="d-sub" x="249" y="100">if seat, tokens, blocks fit</text>
+        <rect class="d-box-accent" x="460" y="20" width="190" height="100" rx="10"/>
+        <text class="d-text" x="474" y="46">3. Finish</text>
+        <text class="d-sub" x="474" y="68">requests that emitted EOS or</text>
+        <text class="d-sub" x="474" y="84">hit max_tokens leave and</text>
+        <text class="d-sub" x="474" y="100">free their blocks</text>
+        <rect class="d-box-accent" x="685" y="20" width="205" height="100" rx="10"/>
+        <text class="d-text" x="699" y="46">4. Advance the clock</text>
+        <text class="d-sub" x="699" y="68">the cost model turns the</text>
+        <text class="d-sub" x="699" y="84">step plan into a duration;</text>
+        <text class="d-sub" x="699" y="100">new arrivals join next step</text>
+        <line class="d-line" x1="200" y1="70" x2="233" y2="70" marker-end="url(#arrow2)"/>
+        <line class="d-line" x1="425" y1="70" x2="458" y2="70" marker-end="url(#arrow2)"/>
+        <line class="d-line" x1="650" y1="70" x2="683" y2="70" marker-end="url(#arrow2)"/>
+        <path class="d-line" d="M787,120 L787,150 L105,150 L105,124" marker-end="url(#arrow2)"/>
+        <text class="d-sub" x="446" y="166" text-anchor="middle">repeat until every request has finished</text>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>Paged KV cache</h2>
+    <p>Like vLLM's PagedAttention, GPU memory for the KV cache is split into
+      fixed blocks of 16 tokens. A request holds a list of blocks (its block
+      table) that need not be contiguous, and gets a new block only when its
+      last one is full. Memory is wasted only in each request's last block.</p>
+    <div class="card figure" id="kv-figure"></div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>When memory runs out: preemption</h3>
+        <p>If a running request needs a new block and none is free, the
+          scheduler <strong>preempts</strong> the most recently admitted request.
+          Its blocks are freed and it goes back to the waiting queue at its
+          arrival position. When readmitted it recomputes its prompt and the
+          tokens it had already generated (recompute preemption).</p>
+      </div>
+      <div class="card">
+        <h3>Who gets in: admission</h3>
+        <p><strong>FCFS</strong> admits the oldest waiting request if it fits,
+          otherwise nobody (head-of-line blocking).
+          <strong>Skip-ahead</strong> admits the oldest request that fits,
+          skipping larger ones. Both admit nothing in a step that just
+          preempted, so freed memory is not refilled at once.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Timing: a roofline cost model</h2>
+    <p>Each step's duration comes from a roofline: a step is limited either by
+      memory bandwidth (reading the weights once, plus the KV cache of every
+      decode) or by compute (two FLOPs per parameter per token). The step takes
+      whichever is slower:</p>
+    <pre><code>t = overhead + max( c0 + c_kv · context_tokens ,  c_flop · (prefill_tokens + decodes) )</code></pre>
+    <p>The constants come from public hardware specs. Below the <em>ridge
+      point</em> (about 52 tokens per step on a GTX 1660) adding tokens to a step
+      is almost free, which is why batching pays off.</p>
+    <div class="card" id="roofline"></div>
+    <h3>Hardware presets</h3>
+    <div class="card table-wrap">
+      <table>
+        <thead><tr><th>Preset</th><th class="l">Model on GPU</th><th>c0 (weights read)</th><th>c_flop per token</th><th>Ridge</th><th>KV blocks</th></tr></thead>
+        <tbody>
+          <tr><td><code>gtx1660_1b</code> (default)</td><td class="l">Llama-3.2-1B on GTX 1660, 6 GiB, 192 GB/s</td><td>12.9 ms</td><td>0.248 ms</td><td>52 tokens</td><td>5,304</td></tr>
+          <tr><td><code>a100_8b</code></td><td class="l">Llama-3-8B on A100-80GB, 2.0 TB/s</td><td>7.9 ms</td><td>0.051 ms</td><td>153 tokens</td><td>27,157</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      <strong>Not calibrated yet</strong>
+      The constants assume peak bandwidth and FLOP/s with no per-step overhead,
+      so step times are lower bounds. Prefill attention is linear in the prompt
+      length (the quadratic term is left out). Calibration against a real GPU is
+      planned.
+    </div>
+  </section>
+
+  <section>
+    <h2>What is measured</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Per request</h3>
+        <ul>
+          <li><strong>TTFT</strong>: arrival to the end of the first prefill step.</li>
+          <li><strong>TPOT</strong>: mean time per output token after the first.</li>
+          <li><strong>E2E</strong>: arrival to finish.</li>
+          <li><strong>Queueing</strong>: arrival to first admission; <strong>total waiting</strong> also counts time spent waiting after a preemption.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Per run</h3>
+        <ul>
+          <li><strong>Throughput</strong>: output tokens from first arrival to last finish.</li>
+          <li><strong>Preemptions</strong>: total count.</li>
+          <li><strong>KV utilization</strong> and <strong>batch size</strong>, weighted by step duration over busy time.</li>
+          <li>Percentiles are nearest-rank (p50, p95, p99).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Try it</h2>
+<pre><code>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build
+./build/inf --rate 6 --num-blocks 1000 --admission skip-ahead --out results</code></pre>
+    <p>This writes <code>results/requests.csv</code> and
+      <code>results/steps.csv</code> and prints a summary.
+      <code>python3 scripts/sweep.py</code> reruns every experiment on the
+      <a href="experiments.html">experiments page</a>.</p>
+  </section>
+
+  <section>
+    <h2>Further reading</h2>
+    <ul>
+      <li>Kwon et al., <em>Efficient Memory Management for Large Language Model Serving with PagedAttention</em>, SOSP 2023.</li>
+      <li>Kim et al., <em>The Effect of Scheduling and Preemption on the Efficiency of LLM Inference Serving</em> (InferMax), arXiv:2411.07447.</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="site"><div class="inner">infsim · <a href="https://github.com/Ylanv/infsim">github.com/Ylanv/infsim</a></div></footer>
+
+<script type="module">
+import { lineChart, fmt } from "./charts.js";
+
+// Paged KV cache illustration: 3 requests sharing 24 blocks of 16 tokens.
+(function kvFigure() {
+  const NS = "http://www.w3.org/2000/svg";
+  const requests = [
+    { name: "Request A", tokens: 53, color: "var(--series-1)", blocks: [0, 5, 6, 13] },
+    { name: "Request B", tokens: 20, color: "var(--series-2)", blocks: [2, 9] },
+    { name: "Request C", tokens: 35, color: "#00b894", blocks: [3, 11, 17] },
+  ];
+  const owner = new Map();
+  for (const r of requests) {
+    r.blocks.forEach((b, i) => {
+      const fill = Math.min(16, r.tokens - i * 16);
+      owner.set(b, { r, fill });
+    });
+  }
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 900 250");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "24 KV blocks; request A holds blocks 0, 5, 6 and 13, request B holds 2 and 9, request C holds 3, 11 and 17; the other blocks are free; each request's last block is partly filled.");
+  const add = (name, attrs, text) => {
+    const n = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (String(v).startsWith("var(")) n.style.setProperty(k, v); else n.setAttribute(k, v);
+    }
+    if (text !== undefined) n.textContent = text;
+    svg.appendChild(n);
+    return n;
+  };
+  add("text", { x: 10, y: 18, class: "d-sub" }, "GPU KV memory: 24 blocks × 16 tokens");
+  const size = 44, gap = 6, x0 = 10, y0 = 30;
+  for (let b = 0; b < 24; b++) {
+    const col = b % 12, row = Math.floor(b / 12);
+    const x = x0 + col * (size + gap), y = y0 + row * (size + gap);
+    add("rect", { x, y, width: size, height: size, rx: 6, class: "d-box" });
+    const o = owner.get(b);
+    if (o) {
+      const h = (size - 4) * (o.fill / 16);
+      add("rect", { x: x + 2, y: y + size - 2 - h, width: size - 4, height: h, rx: 4, fill: o.r.color });
+    }
+    add("text", { x: x + size / 2, y: y + 14, class: "d-sub", "text-anchor": "middle" }, String(b));
+  }
+  // Block tables.
+  let ty = 184;
+  add("text", { x: 10, y: 156, class: "d-sub" }, "Block tables (logical → physical)");
+  requests.forEach((r, i) => {
+    const y = ty + i * 22;
+    add("rect", { x: 10, y: y - 9, width: 16, height: 4, rx: 1, fill: r.color });
+    add("text", { x: 34, y: y - 2, class: "d-text" }, r.name);
+    add("text", { x: 130, y: y - 2, class: "d-sub" },
+      `[${r.blocks.join(", ")}]  ·  ${r.tokens} tokens in ${r.blocks.length} blocks, last block ${r.tokens - (r.blocks.length - 1) * 16}/16 full`);
+  });
+  add("text", { x: 620, y: 176, class: "d-sub" }, "Empty squares are free blocks.");
+  add("text", { x: 620, y: 198, class: "d-sub" }, "The fill height shows how many of");
+  add("text", { x: 620, y: 214, class: "d-sub" }, "a block's 16 token slots are used.");
+  document.getElementById("kv-figure").appendChild(svg);
+})();
+
+// Roofline: step time against tokens per step, gtx1660_1b constants.
+(function roofline() {
+  const c0 = 12916.7, cflop = 248.0, ckv = 0.1707;
+  const series = [
+    { name: "no KV reads", ctx: 0, color: "var(--series-1)" },
+    { name: "30k context tokens", ctx: 30000, color: "var(--series-2)" },
+  ].map((s) => ({
+    name: s.name, color: s.color,
+    points: Array.from({ length: 101 }, (_, i) => {
+      const tokens = i * 2;
+      return { x: tokens, y: Math.max(c0 + ckv * s.ctx, cflop * tokens) / 1000 };
+    }),
+  }));
+  const root = document.getElementById("roofline");
+  const title = document.createElement("h3");
+  title.textContent = "Step time vs tokens per step (gtx1660_1b)";
+  root.appendChild(title);
+  lineChart(root, {
+    series, xLabel: "tokens processed in the step", yLabel: "step time (ms)",
+    height: 280, xNice: false, xMin: 0, directLabels: false,
+    yFormat: (v) => fmt(v, 0), tipY: (v) => fmt(v, 1) + " ms",
+    tipX: (v) => `${v} tokens in the step`,
+    regions: [{ x0: 0, x1: 52, label: "memory-bound" }, { x0: 52, x1: 200, label: "compute-bound (without KV reads)" }],
+  });
+  const cap = document.createElement("p");
+  cap.className = "caption";
+  cap.textContent = "Flat part: the step reads the 2.5 GB of weights whatever the batch size. " +
+    "Reading 30k tokens of KV cache raises the floor and pushes the ridge to about 73 tokens.";
+  root.appendChild(cap);
+})();
+</script>
+</body>
+</html>
