@@ -239,11 +239,13 @@ TEST(SchedulerTest, SingleRequestPrefillsDecodesAndFinishes) {
   EXPECT_EQ(plan.prefill, Ids{0});
   EXPECT_EQ(plan.num_prefill_tokens, 5);
   EXPECT_TRUE(plan.decode.empty());
+  EXPECT_EQ(plan.num_context_tokens, 0);  // prefills read no context
   EXPECT_EQ(sim.sched.running().front().generated, 1);
   EXPECT_EQ(sim.blocks.num_tokens(0), 5);  // prompt + generated - 1
 
   plan = sim.Step();  // decode: token 2
   EXPECT_EQ(plan.decode, Ids{0});
+  EXPECT_EQ(plan.num_context_tokens, 6);  // prompt 5 + generated 1
   EXPECT_TRUE(plan.prefill.empty());
   EXPECT_EQ(sim.blocks.num_tokens(0), 6);
 
@@ -535,6 +537,8 @@ TEST(SchedulerTest, VictimThatAlreadyDecodedHasItsDecodeUndone) {
   EXPECT_EQ(sim.RunningIds(), Ids{1});
   EXPECT_FALSE(sim.blocks.has_allocation(0));
   EXPECT_EQ(sim.sched.waiting().front().generated, 1);  // its prefill token
+  // Only 1's decode counts: 0's was undone. 1 read prompt 4 + generated 1.
+  EXPECT_EQ(plan.num_context_tokens, 5);
   const Request& r1 = sim.sched.running().front();
   EXPECT_EQ(sim.blocks.num_tokens(1), r1.info.prompt_length + r1.generated - 1);
 }

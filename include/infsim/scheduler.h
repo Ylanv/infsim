@@ -25,6 +25,9 @@ struct StepPlan {
   std::vector<RequestId> preempted;     // freed and put back into waiting
   std::vector<RequestId> finished;      // emitted EOS or hit max_output_length
   std::int32_t num_prefill_tokens = 0;  // sum of prefill lengths (cost model)
+  // Sum over this step's decodes of the tokens whose KV each decode reads:
+  // prompt + generated (every earlier token plus the one just appended).
+  std::int64_t num_context_tokens = 0;
 };
 
 /// Answers "did request `id` emit EOS with its `generated`-th token?". This is

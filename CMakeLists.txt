@@ -17,6 +17,8 @@ add_library(infsim STATIC
   src/scheduler.cpp
   src/workload.cpp
   src/block_manager.cpp
+  src/cost_model.cpp
+  src/hardware.cpp
 )
 target_include_directories(infsim PUBLIC include)
 target_compile_options(infsim PRIVATE ${INFSIM_WARNINGS})
@@ -55,3 +57,8 @@ add_executable(block_manager_test tests/block_manager_test.cc)
 target_link_libraries(block_manager_test PRIVATE infsim GTest::gmock GTest::gtest_main)
 target_compile_options(block_manager_test PRIVATE ${INFSIM_WARNINGS})
 gtest_discover_tests(block_manager_test)
+
+add_executable(cost_model_test tests/cost_model_test.cc)
+target_link_libraries(cost_model_test PRIVATE infsim GTest::gtest_main)
+target_compile_options(cost_model_test PRIVATE ${INFSIM_WARNINGS})
+gtest_discover_tests(cost_model_test)

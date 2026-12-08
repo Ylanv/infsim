@@ -104,6 +104,7 @@ void Scheduler::decode_running(StepPlan& plan) {
     const RequestId id = running_[i].info.id;
     if (blocks_.append_token(id)) {
       plan.decode.push_back(id);
+      plan.num_context_tokens += blocks_.num_tokens(id);
       ++i;
       continue;
     }
@@ -113,9 +114,12 @@ void Scheduler::decode_running(StepPlan& plan) {
       throw std::logic_error("preemption: victim index out of range");
     }
     if (victim < i) {
-      // The victim already decoded this step: undo that decode. Erasing it
-      // shifts the current request down by one, so follow it.
-      std::erase(plan.decode, running_[victim].info.id);
+      // The victim already decoded this step: undo that decode (its KV is
+      // unchanged since). Erasing it shifts the current request down by one,
+      // so follow it.
+      const RequestId victim_id = running_[victim].info.id;
+      std::erase(plan.decode, victim_id);
+      plan.num_context_tokens -= blocks_.num_tokens(victim_id);
       --i;
     }
     // victim == i: the current request is gone and the next one moves into
