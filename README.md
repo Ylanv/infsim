@@ -121,7 +121,8 @@ All times are simulated microseconds.
 - [ ] Scheduler: swap preemption
 - [x] Cost model: roofline (memory vs compute) with GTX 1660 and A100 presets
 - [x] Simulator loop, per-request and per-step metrics, CSV output and summary
-- [ ] Experiments and plots (Step 6). Note: with the default configuration the KV cache is never the bottleneck (≈ 21 % utilization at 8 requests/s), so FCFS and skip-ahead give identical results; experiments need a memory-constrained regime (fewer blocks, longer outputs or a higher rate).
+- [ ] Memory-aware admission policy (Step 5)
+- [ ] Experiments and plots (Step 6): see [Experiments](#experiments)
 - [ ] Calibration on the GTX 1660 (Step 7)
 
 ## Build and test
@@ -143,8 +144,31 @@ Requires CMake ≥ 3.20 and a C++20 compiler. GoogleTest is fetched automaticall
 - `--preset`: `gtx1660_1b` (default) or `a100_8b`.
 - `--admission`: `fcfs` (default) or `skip-ahead`.
 - `--rate`: mean arrivals per second (Poisson).
+- `--num-blocks`: KV-cache size in 16-token blocks (default: derived from the preset, 5 304 for `gtx1660_1b`).
 
-It writes `results/requests.csv` (one line per request) and `results/steps.csv` (one line per step), and prints a summary. The same arguments always produce byte-identical CSVs.
+It writes `results/requests.csv` (one line per request) and `results/steps.csv` (one line per step), and prints a summary with the offered and achieved request rates. The same arguments always produce byte-identical CSVs.
+
+**The defaults are a smoke test.** At 2 requests/s the KV cache is ≈ 2 % used and nothing is ever preempted, so every admission policy gives the same result. See [Experiments](#experiments) for settings that create memory pressure.
+
+## Experiments
+
+Admission policies only differ when memory is scarce. With the default `gtx1660_1b` configuration, there are two regimes, and runs from each answer different questions.
+
+**Capacity.** Throughput plateaus at ≈ 1 240 output tokens/s, i.e. ≈ 8.3 requests/s with the default workload. Below that, the system keeps up with arrivals; above it, it is **overloaded**.
+
+**With the default KV size (5 304 blocks), memory pressure only appears together with overload.** Up to 8 requests/s, KV utilization stays ≤ 23 % with no preemptions, and FCFS and skip-ahead are identical. From ≈ 9 requests/s, preemptions start, but the system is already past capacity.
+
+**Overloaded runs measure the backlog.** When arrivals outpace service, the queue grows without bound, so latencies depend mostly on how many requests the run contains, not on the policy. Report overloaded runs separately, and say that they measure backlog growth. The summary's "offered load" line flags them: the achieved rate stays well below the offered one.
+
+**To compare policies under memory pressure without overload, shrink the KV cache.** At 6 requests/s (below capacity), reducing `--num-blocks` from 5 304 to 1 000 makes memory the bottleneck while FCFS still keeps up with arrivals.
+
+Step 6 therefore sweeps:
+- the arrival rate **up to and around capacity** (e.g. 4–10 requests/s), and
+- the KV capacity (`--num-blocks`) at a fixed rate below capacity,
+
+with several seeds per point, and plots made in Python from the CSVs.
+
+*First observation (one seed, uncalibrated cost model; not report material yet):* under memory pressure, skip-ahead preempts far more than FCFS (e.g. ≈ 2.4× at 10 requests/s, ≈ 20× at 6 requests/s with 1 000 blocks) and does worse on throughput and tail latency. It fills memory with requests whose outputs then grow, and recomputing the evicted ones wastes work. This motivates a memory-aware policy (Step 5), e.g. FCFS that keeps a reserve of free blocks.
 
 ## References
 

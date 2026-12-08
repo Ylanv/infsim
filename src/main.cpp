@@ -2,8 +2,14 @@
 //
 //   inf [--preset gtx1660_1b|a100_8b] [--admission fcfs|skip-ahead]
 //       [--requests N] [--rate REQ_PER_S] [--seed S] [--out DIR]
+//       [--num-blocks N]
 //
 // Writes DIR/requests.csv and DIR/steps.csv, and prints a summary.
+//
+// The defaults are a smoke test: a light load with no memory pressure, under
+// which every admission policy behaves the same. Experiments must create
+// memory pressure (a higher --rate, or a smaller --num-blocks); see README,
+// "Experiments".
 
 #include <cstdint>
 #include <cstdlib>
@@ -34,6 +40,7 @@ std::map<std::string, std::string> parse_args(int argc, char** argv) {
       {"preset", "gtx1660_1b"}, {"admission", "fcfs"},
       {"requests", "1000"},     {"rate", "2"},
       {"seed", "42"},           {"out", "results"},
+      {"num-blocks", "preset"},  // "preset": derived from the profile
   };
   for (int i = 1; i < argc; i += 2) {
     const std::string key = argv[i];
@@ -79,7 +86,9 @@ int main(int argc, char** argv) {
 
     const SimConfig sim_cfg{
         .scheduler = SchedulerConfig{},
-        .num_blocks = derive_num_blocks(profile, kBlockSize),
+        .num_blocks = args.at("num-blocks") == "preset"
+                          ? derive_num_blocks(profile, kBlockSize)
+                          : std::stoi(args.at("num-blocks")),
         .block_size = kBlockSize,
     };
     const RooflineCostModel cost = RooflineCostModel::from_profile(profile);
@@ -97,7 +106,12 @@ int main(int argc, char** argv) {
     std::cout << "preset " << profile.name << ", admission "
               << args.at("admission") << ", " << sim_cfg.num_blocks
               << " KV blocks of " << kBlockSize << " tokens\n";
-    write_summary(std::cout, summarize(result));
+    const Summary summary = summarize(result);
+    std::cout << "offered load    " << args.at("rate")
+              << " requests/s (achieved " << summary.requests_per_s
+              << "; well below the offered load means overloaded: the queue "
+                 "grows and latencies measure the backlog)\n";
+    write_summary(std::cout, summary);
     std::cout << "wrote " << (out / "requests.csv").string() << " and "
               << (out / "steps.csv").string() << "\n";
   } catch (const std::exception& e) {

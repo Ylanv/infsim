@@ -165,6 +165,23 @@ TEST(SimulatorTest, EveryRequestFinishesExactlyOnceWithItsTrueLength) {
   }
 }
 
+TEST(SimulatorTest, NoUnsetTimestampReachesTheOutput) {
+  // The simulator marks "not set yet" as -1 internally; every request
+  // finishes, so no -1 (or any negative value) may reach the metrics or CSV.
+  const SimulationResult r =
+      Simulate(kBusyConfig, BusyWorkload(2),
+               RooflineCostModel::from_profile(gtx1660_1b()));
+  for (const RequestMetrics& m : r.requests) {
+    EXPECT_GE(m.arrival.count(), 0);
+    EXPECT_GE(m.first_admission.count(), 0);
+    EXPECT_GE(m.first_token.count(), 0);
+    EXPECT_GE(m.finish.count(), 0);
+    EXPECT_GE(m.total_waiting.count(), 0);
+  }
+  EXPECT_EQ(RequestsCsv(r).find('-'), std::string::npos);
+  EXPECT_EQ(StepsCsv(r).find('-'), std::string::npos);
+}
+
 TEST(SimulatorTest, ClockNeverGoesBackAndMemoryIsNeverExceeded) {
   const SimulationResult r =
       Simulate(kBusyConfig, BusyWorkload(1),
