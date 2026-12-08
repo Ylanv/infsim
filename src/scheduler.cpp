@@ -87,6 +87,7 @@ StepPlan Scheduler::step(SimDuration now, const EosOracle& emits_eos) {
   StepPlan plan;
   decode_running(plan);
   admit_waiting(now, plan);
+  plan.num_used_blocks = blocks_.num_total_blocks() - blocks_.num_free_blocks();
   finish_done(emits_eos, plan);
   return plan;
 }

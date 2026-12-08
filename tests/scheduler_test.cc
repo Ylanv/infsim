@@ -251,6 +251,8 @@ TEST(SchedulerTest, SingleRequestPrefillsDecodesAndFinishes) {
 
   plan = sim.Step();  // decode: token 3, EOS
   EXPECT_EQ(plan.finished, Ids{0});
+  // Measured before the finished request released its 2 blocks.
+  EXPECT_EQ(plan.num_used_blocks, 2);
   EXPECT_FALSE(sim.sched.has_unfinished());
   ASSERT_EQ(sim.sched.finished().size(), 1u);
   EXPECT_EQ(sim.sched.finished().front().generated, 3);

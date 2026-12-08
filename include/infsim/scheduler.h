@@ -28,6 +28,9 @@ struct StepPlan {
   // Sum over this step's decodes of the tokens whose KV each decode reads:
   // prompt + generated (every earlier token plus the one just appended).
   std::int64_t num_context_tokens = 0;
+  // KV blocks in use while the step runs: after admission, before finished
+  // requests release theirs (for time-weighted utilization).
+  std::int32_t num_used_blocks = 0;
 };
 
 /// Answers "did request `id` emit EOS with its `generated`-th token?". This is

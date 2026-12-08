@@ -120,7 +120,9 @@ All times are simulated microseconds.
 - [x] Scheduler: continuous batching, recompute preemption, pluggable admission and preemption policies
 - [ ] Scheduler: swap preemption
 - [x] Cost model: roofline (memory vs compute) with GTX 1660 and A100 presets
-- [ ] Simulator loop, metrics and experiments
+- [x] Simulator loop, per-request and per-step metrics, CSV output and summary
+- [ ] Experiments and plots (Step 6). Note: with the default configuration the KV cache is never the bottleneck (≈ 21 % utilization at 8 requests/s), so FCFS and skip-ahead give identical results; experiments need a memory-constrained regime (fewer blocks, longer outputs or a higher rate).
+- [ ] Calibration on the GTX 1660 (Step 7)
 
 ## Build and test
 
@@ -131,6 +133,18 @@ ctest --test-dir build
 ```
 
 Requires CMake ≥ 3.20 and a C++20 compiler. GoogleTest is fetched automatically.
+
+## Run
+
+```bash
+./build/inf --preset gtx1660_1b --admission fcfs --requests 1000 --rate 2 --seed 42 --out results
+```
+
+- `--preset`: `gtx1660_1b` (default) or `a100_8b`.
+- `--admission`: `fcfs` (default) or `skip-ahead`.
+- `--rate`: mean arrivals per second (Poisson).
+
+It writes `results/requests.csv` (one line per request) and `results/steps.csv` (one line per step), and prints a summary. The same arguments always produce byte-identical CSVs.
 
 ## References
 

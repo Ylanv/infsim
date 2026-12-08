@@ -1,12 +1,107 @@
+// Runs one simulation and writes its results:
+//
+//   inf [--preset gtx1660_1b|a100_8b] [--admission fcfs|skip-ahead]
+//       [--requests N] [--rate REQ_PER_S] [--seed S] [--out DIR]
+//
+// Writes DIR/requests.csv and DIR/steps.csv, and prints a summary.
+
+#include <cstdint>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
 
-#include "infsim/block_manager.h"
-#include "infsim/scheduler.h"
+#include "infsim/cost_model.h"
+#include "infsim/hardware.h"
+#include "infsim/metrics.h"
+#include "infsim/policy.h"
+#include "infsim/simulator.h"
+#include "infsim/workload.h"
 
-int main() {
-  infsim::BlockManager blocks(/*num_blocks=*/2048, /*block_size=*/16);
-  infsim::Scheduler scheduler(infsim::SchedulerConfig{}, blocks);
-  // TODO: feed generate_workload(...) into the scheduler and run step() until
-  //       has_unfinished() is false.
-  std::cout << "infsim: simulator not implemented yet\n";
+namespace {
+
+using namespace infsim;
+
+constexpr std::int32_t kBlockSize = 16;
+
+std::map<std::string, std::string> parse_args(int argc, char** argv) {
+  std::map<std::string, std::string> args = {
+      {"preset", "gtx1660_1b"}, {"admission", "fcfs"},
+      {"requests", "1000"},     {"rate", "2"},
+      {"seed", "42"},           {"out", "results"},
+  };
+  for (int i = 1; i < argc; i += 2) {
+    const std::string key = argv[i];
+    if (key.rfind("--", 0) != 0 || !args.contains(key.substr(2)) ||
+        i + 1 >= argc) {
+      throw std::invalid_argument("bad argument: " + key);
+    }
+    args[key.substr(2)] = argv[i + 1];
+  }
+  return args;
+}
+
+HardwareProfile preset(const std::string& name) {
+  if (name == "gtx1660_1b") return gtx1660_1b();
+  if (name == "a100_8b") return a100_8b();
+  throw std::invalid_argument("unknown preset: " + name);
+}
+
+std::unique_ptr<AdmissionPolicy> admission(const std::string& name) {
+  if (name == "fcfs") return std::make_unique<FcfsAdmission>();
+  if (name == "skip-ahead") return std::make_unique<SkipAheadAdmission>();
+  throw std::invalid_argument("unknown admission policy: " + name);
+}
+
+void write_file(const std::filesystem::path& path, const auto& write) {
+  std::ofstream file(path);
+  if (!file) throw std::runtime_error("cannot write " + path.string());
+  write(file);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    const auto args = parse_args(argc, argv);
+    const HardwareProfile profile = preset(args.at("preset"));
+
+    WorkloadConfig workload_cfg;
+    workload_cfg.seed = std::stoull(args.at("seed"));
+    workload_cfg.num_requests = std::stoi(args.at("requests"));
+    workload_cfg.arrival_gap = Exponential{std::stod(args.at("rate"))};
+    const auto workload = generate_workload(workload_cfg);
+
+    const SimConfig sim_cfg{
+        .scheduler = SchedulerConfig{},
+        .num_blocks = derive_num_blocks(profile, kBlockSize),
+        .block_size = kBlockSize,
+    };
+    const RooflineCostModel cost = RooflineCostModel::from_profile(profile);
+    const SimulationResult result =
+        simulate(sim_cfg, workload, admission(args.at("admission")),
+                 std::make_unique<PreemptNewest>(), cost);
+
+    const std::filesystem::path out = args.at("out");
+    std::filesystem::create_directories(out);
+    write_file(out / "requests.csv",
+               [&](std::ostream& os) { write_requests_csv(os, result); });
+    write_file(out / "steps.csv",
+               [&](std::ostream& os) { write_steps_csv(os, result); });
+
+    std::cout << "preset " << profile.name << ", admission "
+              << args.at("admission") << ", " << sim_cfg.num_blocks
+              << " KV blocks of " << kBlockSize << " tokens\n";
+    write_summary(std::cout, summarize(result));
+    std::cout << "wrote " << (out / "requests.csv").string() << " and "
+              << (out / "steps.csv").string() << "\n";
+  } catch (const std::exception& e) {
+    std::cerr << "error: " << e.what() << "\n";
+    return EXIT_FAILURE;
+  }
 }
