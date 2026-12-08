@@ -52,6 +52,8 @@ struct WorkloadConfig {
 ///         Arrival times are the running sum of the sampled gaps (each
 ///         rounded to the nearest SimDuration tick), so the first request
 ///         arrives after one gap, not at time 0.
+///         Every request's max_output_length is cfg.max_tokens, so
+///         true_output_length <= info.max_output_length always holds.
 ///         Sampled lengths, including Constant ones, are rounded to the
 ///         nearest integer and clamped to [prompt_min, prompt_max] or
 ///         [min_tokens, max_tokens].

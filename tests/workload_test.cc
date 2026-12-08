@@ -172,15 +172,16 @@ TEST(GenerateWorkloadTest, ReturnsRequestedCountWithSequentialIds) {
   const auto reqs = generate_workload(cfg);
   ASSERT_EQ(reqs.size(), static_cast<std::size_t>(cfg.num_requests));
   for (std::size_t i = 0; i < reqs.size(); ++i) {
-    EXPECT_EQ(reqs[i].id, static_cast<RequestId>(i));
+    EXPECT_EQ(reqs[i].info.id, static_cast<RequestId>(i));
   }
 }
 
 TEST(GenerateWorkloadTest, ArrivalsAreSortedAndStrictlyPositive) {
   const auto reqs = generate_workload(SmallConfig());
-  EXPECT_GT(reqs.front().arrival_time, microseconds{0});
+  EXPECT_GT(reqs.front().info.arrival_time, microseconds{0});
   for (std::size_t i = 1; i < reqs.size(); ++i) {
-    EXPECT_LE(reqs[i - 1].arrival_time, reqs[i].arrival_time) << "i=" << i;
+    EXPECT_LE(reqs[i - 1].info.arrival_time, reqs[i].info.arrival_time)
+        << "i=" << i;
   }
 }
 
@@ -197,15 +198,24 @@ TEST(GenerateWorkloadTest, LengthsStayWithinBounds) {
 
   bool hit_prompt_min = false, hit_prompt_max = false;
   for (const auto& r : generate_workload(cfg)) {
-    ASSERT_GE(r.prompt_length, cfg.prompt_min);
-    ASSERT_LE(r.prompt_length, cfg.prompt_max);
+    ASSERT_GE(r.info.prompt_length, cfg.prompt_min);
+    ASSERT_LE(r.info.prompt_length, cfg.prompt_max);
     ASSERT_GE(r.true_output_length, cfg.min_tokens);
     ASSERT_LE(r.true_output_length, cfg.max_tokens);
-    hit_prompt_min |= r.prompt_length == cfg.prompt_min;
-    hit_prompt_max |= r.prompt_length == cfg.prompt_max;
+    hit_prompt_min |= r.info.prompt_length == cfg.prompt_min;
+    hit_prompt_max |= r.info.prompt_length == cfg.prompt_max;
   }
   EXPECT_TRUE(hit_prompt_min);
   EXPECT_TRUE(hit_prompt_max);
+}
+
+TEST(GenerateWorkloadTest, MaxOutputLengthIsMaxTokens) {
+  WorkloadConfig cfg = SmallConfig();
+  cfg.max_tokens = 64;
+  for (const auto& r : generate_workload(cfg)) {
+    EXPECT_EQ(r.info.max_output_length, 64);
+    EXPECT_LE(r.true_output_length, r.info.max_output_length);
+  }
 }
 
 TEST(GenerateWorkloadTest, SingleRequest) {
@@ -213,7 +223,7 @@ TEST(GenerateWorkloadTest, SingleRequest) {
   cfg.num_requests = 1;
   const auto reqs = generate_workload(cfg);
   ASSERT_EQ(reqs.size(), 1u);
-  EXPECT_EQ(reqs[0].id, 0);
+  EXPECT_EQ(reqs[0].info.id, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -230,10 +240,10 @@ TEST(GenerateWorkloadTest, ConstantDistributionsAreExact) {
   const auto reqs = generate_workload(cfg);
   ASSERT_EQ(reqs.size(), 5u);
   for (std::size_t i = 0; i < reqs.size(); ++i) {
-    EXPECT_EQ(reqs[i].prompt_length, 100);
+    EXPECT_EQ(reqs[i].info.prompt_length, 100);
     EXPECT_EQ(reqs[i].true_output_length, 40);
     // First request arrives after one gap, not at t=0.
-    EXPECT_EQ(reqs[i].arrival_time,
+    EXPECT_EQ(reqs[i].info.arrival_time,
               microseconds{250'000 * static_cast<std::int64_t>(i + 1)});
   }
 }
@@ -244,7 +254,7 @@ TEST(GenerateWorkloadTest, ConstantLengthIsRoundedToNearest) {
   cfg.prompt_length = Constant{10.4};
   cfg.output_length = Constant{10.6};
   const auto reqs = generate_workload(cfg);
-  EXPECT_EQ(reqs[0].prompt_length, 10);
+  EXPECT_EQ(reqs[0].info.prompt_length, 10);
   EXPECT_EQ(reqs[0].true_output_length, 11);
 }
 
@@ -255,7 +265,7 @@ TEST(GenerateWorkloadTest, ConstantLengthIsClampedToRange) {
   cfg.output_length = Constant{1.0};
   cfg.min_tokens = 5;
   const auto reqs = generate_workload(cfg);
-  EXPECT_EQ(reqs[0].prompt_length, cfg.prompt_max);
+  EXPECT_EQ(reqs[0].info.prompt_length, cfg.prompt_max);
   EXPECT_EQ(reqs[0].true_output_length, cfg.min_tokens);
 }
 
@@ -263,7 +273,7 @@ TEST(GenerateWorkloadTest, ZeroGapPutsAllArrivalsAtZero) {
   WorkloadConfig cfg = SmallConfig();
   cfg.arrival_gap = Constant{0.0};
   for (const auto& r : generate_workload(cfg)) {
-    EXPECT_EQ(r.arrival_time, microseconds{0});
+    EXPECT_EQ(r.info.arrival_time, microseconds{0});
   }
 }
 
@@ -272,14 +282,16 @@ TEST(GenerateWorkloadTest, ZeroGapPutsAllArrivalsAtZero) {
 // ---------------------------------------------------------------------------
 
 bool SameRequest(const RequestSpec& a, const RequestSpec& b) {
-  return a.id == b.id && a.prompt_length == b.prompt_length &&
+  return a.info.id == b.info.id &&
+         a.info.prompt_length == b.info.prompt_length &&
          a.true_output_length == b.true_output_length &&
-         a.arrival_time == b.arrival_time;
+         a.info.arrival_time == b.info.arrival_time &&
+         a.info.max_output_length == b.info.max_output_length;
 }
 
 std::vector<std::int32_t> Prompts(const std::vector<RequestSpec>& v) {
   std::vector<std::int32_t> out;
-  for (const auto& r : v) out.push_back(r.prompt_length);
+  for (const auto& r : v) out.push_back(r.info.prompt_length);
   return out;
 }
 std::vector<std::int32_t> Outputs(const std::vector<RequestSpec>& v) {
@@ -289,7 +301,7 @@ std::vector<std::int32_t> Outputs(const std::vector<RequestSpec>& v) {
 }
 std::vector<microseconds> Arrivals(const std::vector<RequestSpec>& v) {
   std::vector<microseconds> out;
-  for (const auto& r : v) out.push_back(r.arrival_time);
+  for (const auto& r : v) out.push_back(r.info.arrival_time);
   return out;
 }
 
@@ -396,7 +408,7 @@ TEST(GenerateWorkloadTest, GapIsRoundedToNearestMicrosecond) {
   WorkloadConfig cfg;
   cfg.num_requests = 1;
   cfg.arrival_gap = Constant{0.9999996e-6};  // 0.9999996 us
-  EXPECT_EQ(generate_workload(cfg)[0].arrival_time, microseconds{1});
+  EXPECT_EQ(generate_workload(cfg)[0].info.arrival_time, microseconds{1});
 }
 
 // ---------------------------------------------------------------------------
@@ -415,12 +427,12 @@ TEST(GenerateWorkloadStatsTest, MeansMatchDistributions) {
   const auto reqs = generate_workload(cfg);
   double prompt_sum = 0, output_sum = 0;
   for (const auto& r : reqs) {
-    prompt_sum += r.prompt_length;
+    prompt_sum += r.info.prompt_length;
     output_sum += r.true_output_length;
   }
   const double n = static_cast<double>(reqs.size());
   const double mean_gap_s =
-      std::chrono::duration<double>(reqs.back().arrival_time).count() / n;
+      std::chrono::duration<double>(reqs.back().info.arrival_time).count() / n;
 
   EXPECT_NEAR(prompt_sum / n, 100.0, 3.0);
   EXPECT_NEAR(output_sum / n, std::exp(3.0 + 0.25 * 0.25 / 2), 1.0);

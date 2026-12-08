@@ -23,7 +23,8 @@ infsim models the parts of a serving engine that decide how fast it is under loa
 - [x] Workload generator, with GoogleTest coverage
 - [x] Block manager API
 - [x] Block manager implementation, with GoogleTest coverage
-- [ ] Scheduler: continuous batching, recompute and swap preemption
+- [x] Scheduler: continuous batching, recompute preemption, pluggable admission and preemption policies
+- [ ] Scheduler: swap preemption
 - [ ] Cost model for prefill and decode steps, metrics and experiments
 
 ## Build and test

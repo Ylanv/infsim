@@ -231,10 +231,14 @@ std::vector<RequestSpec> generate_workload(const WorkloadConfig& cfg) {
   requests.reserve(static_cast<std::size_t>(cfg.num_requests));
   for (std::size_t i = 0; i < arrival_times.size(); ++i) {
     requests.push_back(RequestSpec{
-        .id = static_cast<RequestId>(i),
-        .prompt_length = prompt_lengths[i],
+        .info =
+            RequestInfo{
+                .id = static_cast<RequestId>(i),
+                .arrival_time = arrival_times[i],
+                .prompt_length = prompt_lengths[i],
+                .max_output_length = cfg.max_tokens,
+            },
         .true_output_length = output_lengths[i],
-        .arrival_time = arrival_times[i],
     });
   }
   return requests;

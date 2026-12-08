@@ -104,6 +104,8 @@ std::int32_t BlockManager::num_free_blocks() const {
 
 std::int32_t BlockManager::num_total_blocks() const { return num_blocks_; }
 
+std::int32_t BlockManager::block_size() const { return block_size_; }
+
 double BlockManager::utilization() const {
   return static_cast<double>(num_blocks_ - num_free_blocks()) / num_blocks_;
 }

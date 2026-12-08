@@ -51,7 +51,8 @@ class BlockManager {
 
   std::int32_t num_free_blocks() const;
   std::int32_t num_total_blocks() const;
-  double utilization() const;  // used blocks / total blocks
+  std::int32_t block_size() const;  // tokens per block
+  double utilization() const;       // used blocks / total blocks
 
   /// The request's block table, in logical order (for tests and debugging).
   /// @throws std::logic_error if `id` holds no blocks.
