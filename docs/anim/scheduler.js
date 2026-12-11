@@ -165,7 +165,7 @@ function scenesFor(st) {
 
 function controls(player) {
   const opts = () => (player.schedOpts ??= { admission: "fcfs", preemption: "recompute" });
-  const change = (key) => (value) => { opts()[key] = value; player.restart(); };
+  const change = (key) => (value) => { opts()[key] = value; player.rebuild(); };
   return [
     segmented([{ label: "FCFS", value: "fcfs" }, { label: "skip-ahead", value: "skip-ahead" }], "fcfs", change("admission")),
     segmented([{ label: "recompute", value: "recompute" }, { label: "swap", value: "swap" }], "recompute", change("preemption")),

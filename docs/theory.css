@@ -107,3 +107,6 @@
 .anim .progress.bar i { display: block; height: 100%; width: 0; background: #f08a3c; }
 .sources { color: var(--ink-2); font-size: 0.9rem; }
 math { font-size: 1.05em; }
+.part { margin-top: 80px; padding-top: 32px; border-top: 1px solid var(--border); }
+.part h1 { font-size: 2rem; margin: 4px 0 0; }
+.part-label { font: 600 0.85rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #f08a3c; letter-spacing: 0.08em; text-transform: uppercase; }

@@ -110,12 +110,10 @@ export class Player {
     this.reset();
     this.updateButton();
 
-    // Review mode: ?scene=N shows every figure at the end of scene N.
+    // Before Play, show the finished figure (?scene=N shows scene N instead,
+    // handy when reviewing). Play starts again from the beginning.
     const jump = new URLSearchParams(location.search).get("scene");
-    if (jump !== null) {
-      this.jumpTo(Number(jump));
-      return;
-    }
+    this.jumpTo(jump === null ? Infinity : Number(jump));
 
     // Figures start only on Play. A playing figure pauses when it scrolls
     // out of view and resumes when it comes back.
@@ -217,12 +215,21 @@ export class Player {
     }
   }
 
+  /** Restart button: play again from the first scene. */
   restart() {
+    this.autoPaused = false;
+    this.reset();
+    this.play();
+  }
+
+  /** After a setting changes: keep playing if playing, else show the end. */
+  rebuild() {
     const wasPlaying = !this.paused;
     this.reset();
     this.paused = true;
     this.updateButton();
     if (wasPlaying) this.play();
+    else this.jumpTo(Infinity);
   }
 
   async run() {

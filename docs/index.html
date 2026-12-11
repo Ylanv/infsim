@@ -68,8 +68,7 @@
       memory: the <strong>KV cache</strong>. A decode step then computes the
       new token's <math><mi>q</mi><mo>,</mo><mi>k</mi><mo>,</mo><mi>v</mi></math> only, and reads everything else from the
       cache. The price is memory, and it grows with every token of every
-      running request:</p>
-    <p class="formula">KV bytes per token = 2 (K and V) × layers × KV heads × head dim × bytes per value</p>
+      running request.</p>
     <div id="fig-kvcache"></div>
     <p>A decode step is now cheap in compute but still has to read all the
       weights and the whole cache from memory. Running many requests in the
@@ -165,6 +164,83 @@
     <p class="takeaway">These rules set the latency each user sees and the
       throughput of the server. Comparing them is what a simulator is for.</p>
   </section>
+
+  <div class="part">
+    <span class="part-label">Part 2</span>
+    <h1>The project: infsim</h1>
+  </div>
+
+  <section id="what">
+    <h2><span class="num">07</span>What infsim is</h2>
+    <p>infsim is a <strong>discrete-event simulator</strong> of a vLLM-style
+      serving engine, written in C++20.</p>
+    <p><strong>The goal</strong> is to compare the scheduling rules of part 06
+      on throughput, latency and KV-cache use, in seconds and without a GPU.</p>
+  </section>
+
+  <section id="architecture">
+    <h2><span class="num">08</span>Architecture</h2>
+    <p>Each part of the engine from the theory section is one component, with
+      a small interface, tested on its own.</p>
+    <div id="fig-architecture"></div>
+  </section>
+
+  <section id="workload">
+    <h2><span class="num">09</span>Generating the workload</h2>
+    <p>Before the first step, the generator draws every request: when it
+      arrives, how long its prompt is, and how many tokens its answer will
+      have. The figure shows a real workload from infsim's generator
+      (<code>scripts/workload_sample.py</code>), the default one used in the
+      experiments.</p>
+    <div id="fig-workload"></div>
+
+    <h3>Arrivals: a Poisson process</h3>
+    <p>The gap between two arrivals is drawn from an <strong>exponential
+      distribution</strong> with rate <math><mi>λ</mi></math> requests per
+      second (<code>--rate</code>), which makes arrivals a Poisson process.</p>
+    <ul>
+      <li><strong>Why:</strong> a server's traffic is the sum of many users who
+        each send requests independently and rarely. Such a sum is close to a
+        Poisson process, whatever each user does on their own. It has a single
+        parameter, the offered load, which is exactly what we want to sweep.
+        It is also what serving benchmarks use, for example vLLM's own
+        benchmark script.</li>
+      <li><strong>Limit:</strong> real traffic is burstier (spikes, daily
+        cycles). Gamma-distributed gaps with a shape below 1 would model
+        bursts; that is a possible next step. Constant gaps are available for
+        tests.</li>
+    </ul>
+
+    <h3>Lengths: Gamma distributions</h3>
+    <p>Prompt and output lengths are drawn from <strong>Gamma
+      distributions</strong>, then rounded to whole tokens:
+      prompts from Gamma(2, 150), mean 300 tokens; outputs from
+      Gamma(1.5, 100), mean 150 tokens.</p>
+    <ul>
+      <li><strong>Why Gamma:</strong> lengths are positive and right-skewed:
+        most requests are moderate, a few are very long. Two parameters set
+        the mean (<math><mi>k</mi><mi>θ</mi></math>) and the spread
+        (<math><msqrt><mi>k</mi></msqrt><mi>θ</mi></math>) separately. A
+        shape <math><mi>k</mi><mo>&gt;</mo><mn>1</mn></math> keeps very short
+        prompts rare; the smaller shape of the outputs puts more weight on
+        short answers. Log-normal lengths, with a heavier tail, are also
+        available.</li>
+      <li><strong>Bounds:</strong> prompts are clamped to 1–2,048 tokens and
+        outputs to 1–512 (<code>max_tokens</code>), so a request always fits
+        the 4,096-token context.</li>
+      <li><strong>Limit:</strong> the parameters were chosen by hand to give
+        realistic sizes, not fitted to real traffic. Fitting them to a trace,
+        such as the ShareGPT conversations used in the vLLM paper, is
+        planned.</li>
+    </ul>
+
+    <h3>Hidden output length</h3>
+    <p>The true output length is drawn with the request, but only the
+      simulator knows it. The scheduler sees the public cap
+      <code>max_tokens</code>, like a real server, which cannot know in
+      advance when the model will stop. A policy therefore cannot cheat by
+      using the true length.</p>
+  </section>
 </main>
 
 <footer class="site"><div class="inner">infsim · <a href="https://github.com/Ylanv/infsim">github.com/Ylanv/infsim</a></div></footer>
@@ -177,6 +253,8 @@ import { kvCacheFigure } from "./anim/kvcache.js";
 import { fragmentationFigure } from "./anim/fragmentation.js";
 import { pagedFigure } from "./anim/paged.js";
 import { schedulerFigure } from "./anim/scheduler.js";
+import { architectureFigure } from "./anim/architecture.js";
+import { workloadFigure } from "./anim/workload.js";
 
 // Kept on window for debugging in the console.
 const figures = (window.figures = {});
@@ -186,6 +264,10 @@ figures.kvcache = new Player(document.getElementById("fig-kvcache"), kvCacheFigu
 figures.fragmentation = new Player(document.getElementById("fig-fragmentation"), fragmentationFigure);
 figures.paged = new Player(document.getElementById("fig-paged"), pagedFigure);
 figures.scheduler = new Player(document.getElementById("fig-scheduler"), schedulerFigure);
+figures.architecture = new Player(document.getElementById("fig-architecture"), architectureFigure);
+fetch("data/workload.json").then((r) => r.json()).then((data) => {
+  figures.workload = new Player(document.getElementById("fig-workload"), workloadFigure(data));
+});
 </script>
 </body>
 </html>

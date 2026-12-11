@@ -35,24 +35,7 @@ function build(svg) {
     g.req = r;
     st.reqs.push(g);
   }
-  st.readout = s("g", { opacity: 0 }, svg);
-  st.lines = [0, 1, 2].map((i) => s("text", { x: X0, y: 268 + i * 20, class: i === 2 ? "t-accent" : "t", style: "white-space: pre", text: "" }, st.readout));
-  st.legend = s("g", { opacity: 0 }, svg);
-  s("rect", { x: X0 + 500, y: 105, width: 14, height: 14, rx: 2, fill: "#4a4a4a" }, st.legend);
-  s("text", { x: X0 + 520, y: 116, class: "t-dim", text: "holds tokens" }, st.legend);
-  s("rect", { x: X0 + 620, y: 105, width: 14, height: 14, rx: 2, fill: "url(#hatch-frag)", stroke: "#8f8f8f" }, st.legend);
-  s("text", { x: X0 + 640, y: 116, class: "t-dim", text: "reserved, empty" }, st.legend);
   return st;
-}
-
-function readout(st, phase) {
-  const used = REQS.filter((r) => phase < 2 || (r.id !== "B" && r.id !== "D")).reduce((a, r) => a + r.used, 0);
-  const reserved = REQS.filter((r) => phase < 2 || (r.id !== "B" && r.id !== "D")).reduce((a, r) => a + r.reserved, 0);
-  const free = SLOTS - reserved;
-  const pct = (n) => `${String(Math.round((n / SLOTS) * 100)).padStart(3)}%`;
-  st.lines[0].textContent = `holds tokens        ${pct(used)}`;
-  st.lines[1].textContent = `reserved but empty  ${pct(reserved - used)}   ← internal fragmentation`;
-  st.lines[2].textContent = phase < 2 ? "" : `free                ${pct(free)}   but the largest hole is 6 slots ← external fragmentation`;
 }
 
 const scenes = [
@@ -66,22 +49,34 @@ const scenes = [
   },
   async (st, p) => {
     p.say("Tokens arrive one at a time. Answers usually stop long before the maximum.");
-    st.legend.setAttribute("opacity", 1);
     await p.tween(2200, (t) => {
       for (const g of st.reqs) g.fill.setAttribute("width", Math.max(0, g.req.used * SLOT * t - 4));
     }, ease.linear);
-    readout(st, 1);
-    await p.to(st.readout, { opacity: 1 }, 300);
-    await p.caption("The hatched part is reserved but never used: internal fragmentation.", 2600);
+    // Outline the reserved but empty part of every region.
+    st.waste = {};
+    for (const g of st.reqs) {
+      const r = g.req;
+      if (r.used >= r.reserved) continue;
+      const x = sx(r.start + r.used), w = (r.reserved - r.used) * SLOT;
+      st.waste[r.id] = s("rect", { x: x - 1, y: Y + 1, width: w - 1, height: H - 2, rx: 5, class: "dash", opacity: 0 }, st.marks);
+    }
+    const outlines = Object.values(st.waste);
+    p.say("The empty part of each region is reserved but never used: internal fragmentation.");
+    for (let k = 0; k < 2; k++) {
+      await p.to(outlines, { opacity: 1 }, 350);
+      await p.to(outlines, { opacity: 0.35 }, 350);
+    }
+    await p.to(outlines, { opacity: 1 }, 350);
+    await p.wait(2000);
+    await p.to(outlines, { opacity: 0 }, 400);
   },
   async (st, p) => {
     p.say("B and D finish. Their regions become free: two holes, between A and C and between C and F.");
     const gone = st.reqs.filter((g) => g.req.id === "B" || g.req.id === "D");
     await p.to(gone, { opacity: 0 }, 600);
-    readout(st, 2);
-    for (const r of REQS.filter((r) => r.id === "B" || r.id === "D")) {
-      s("text", { x: sx(r.start) + (r.reserved * SLOT) / 2, y: Y + H + 18, "text-anchor": "middle", class: "t-dim", text: `${r.reserved} free` }, st.marks);
-    }
+    st.holes = REQS.filter((r) => r.id === "B" || r.id === "D").map((r) =>
+      s("rect", { x: sx(r.start) + 2, y: Y + 4, width: r.reserved * SLOT - 4, height: H - 8, rx: 4, class: "dash", opacity: 0 }, st.marks));
+    await p.to(st.holes, { opacity: 1 }, 400);
     await p.wait(1600);
   },
   async (st, p) => {
@@ -97,6 +92,7 @@ const scenes = [
       await p.to(g, { ty: Y + 4 - 22 }, 250);
       const cross = s("text", { x: sx(hole.start) + (hole.size * SLOT) / 2, y: Y + 30, "text-anchor": "middle", class: "t-big", fill: "#f08a3c", text: "✕" }, st.marks);
       cross.style.fill = "#f08a3c";
+      cross.setAttribute("y", Y + H / 2 + 7);
       await p.wait(350);
       await p.to(g, { ty: Y - 70 }, 250);
     }
@@ -110,7 +106,7 @@ const scenes = [
 
 export const fragmentationFigure = {
   width: 900,
-  height: 340,
+  height: 230,
   label: "Animation: requests A, B, C, D and F reserve contiguous regions sized for their maximum length; most of each region stays empty; B and D finish and leave two 6-slot holes; request E needs 9 slots and fits in neither although 12 slots are free.",
   intro: "Press play: what goes wrong when each request gets one contiguous region.",
   build,
