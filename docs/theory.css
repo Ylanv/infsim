@@ -1,0 +1,109 @@
+/* Theory figures: a dark "stage" in every theme, thin grey line work,
+   monospace labels and a single orange accent. */
+.anim {
+  --st-bg: #111111;
+  --st-panel: #181818;
+  --st-line: #4a4a4a;
+  --st-line-2: #6e6e6e;
+  --st-ink: #e6e6e6;
+  --st-dim: #8f8f8f;
+  --st-faint: #2a2a2a;
+  --st-accent: #f08a3c;
+  --st-accent-fill: rgba(240, 138, 60, 0.18);
+  --st-accent-ink: #ffb27a;
+  --st-cool: #7fb2e8;
+  --st-cool-fill: rgba(127, 178, 232, 0.16);
+  margin: 20px 0 8px;
+}
+.anim .stage {
+  background: var(--st-bg);
+  border-radius: 12px;
+  border: 1px solid #262626;
+  overflow: hidden;
+}
+.anim svg { display: block; width: 100%; height: auto; }
+.anim .subtitle {
+  min-height: 2.6em;
+  padding: 0 20px 14px;
+  color: #d8d8d8;
+  font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-align: center;
+}
+.anim .toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.anim .ctl, .anim .seg button {
+  font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.anim .ctl:hover, .anim .seg button:hover { border-color: var(--ink-2); }
+.anim .progress { display: flex; gap: 4px; margin: 0 6px; }
+.anim .progress span {
+  width: 14px; height: 3px; border-radius: 2px; background: var(--grid);
+}
+.anim .progress span.done { background: #f08a3c; }
+.anim .extra { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
+.anim .seg { display: inline-flex; }
+.anim .seg button { border-radius: 0; margin-left: -1px; }
+.anim .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.anim .seg button:last-child { border-radius: 0 6px 6px 0; }
+.anim .seg button[aria-checked="true"] {
+  background: #f08a3c; border-color: #f08a3c; color: #111;
+}
+.anim .slider { display: inline-flex; align-items: center; gap: 8px;
+  font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink-2); }
+.anim .slider input { accent-color: #f08a3c; }
+
+/* SVG classes used inside the stage. */
+.anim .box { fill: var(--st-panel); stroke: var(--st-line-2); stroke-width: 1.2; }
+.anim .box-dim { fill: none; stroke: var(--st-line); stroke-width: 1; }
+.anim .box-accent { fill: var(--st-accent-fill); stroke: var(--st-accent); stroke-width: 1.4; }
+.anim .box-cool { fill: var(--st-cool-fill); stroke: var(--st-cool); stroke-width: 1.2; }
+.anim .cell { fill: var(--st-panel); stroke: var(--st-line); stroke-width: 1; }
+.anim .cell-on { fill: #3a3a3a; stroke: var(--st-line-2); stroke-width: 1; }
+.anim .cell-new { fill: var(--st-accent-fill); stroke: var(--st-accent); stroke-width: 1.4; }
+.anim .cell-mask { fill: url(#hatch); stroke: var(--st-faint); stroke-width: 1; }
+.anim .t { fill: var(--st-ink); font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.anim .t-big { fill: var(--st-ink); font: 600 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.anim .t-dim { fill: var(--st-dim); font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.anim .t-accent { fill: var(--st-accent-ink); font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.anim .t-title { fill: var(--st-accent); font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.04em; }
+.anim .line { stroke: var(--st-line-2); stroke-width: 1.2; fill: none; }
+.anim .line-dim { stroke: var(--st-line); stroke-width: 1; fill: none; }
+.anim .dash { stroke: var(--st-accent); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+.anim .dot { fill: var(--st-accent); }
+.anim .bar { fill: #3a3a3a; }
+.anim .bar-accent { fill: var(--st-accent); }
+
+/* Theory page text. */
+.theory h2 .num {
+  font: 600 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #f08a3c;
+  margin-right: 10px;
+}
+.formula {
+  font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--code-bg);
+  border-radius: 8px;
+  padding: 10px 14px;
+  overflow-x: auto;
+}
+.takeaway {
+  border-left: 3px solid #f08a3c;
+  padding: 4px 0 4px 14px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.anim .progress.bar { width: 120px; height: 3px; border-radius: 2px; background: var(--grid); overflow: hidden; }
+.anim .progress.bar i { display: block; height: 100%; width: 0; background: #f08a3c; }
+.sources { color: var(--ink-2); font-size: 0.9rem; }
+math { font-size: 1.05em; }
